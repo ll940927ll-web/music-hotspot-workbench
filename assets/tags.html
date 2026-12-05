@@ -1,0 +1,161 @@
+<style>
+#tag-tools {display:flex;gap:.65rem;align-items:center;flex-wrap:wrap;margin:.8rem 0 1rem}
+#tag-tools label {font-weight:600}
+#tag-tools .tag-count {font-size:.83rem;color:var(--quiet)}
+.tag-list {display:flex;flex-wrap:wrap;align-items:center;gap:.3rem;margin-top:.45rem}
+.tag-list .tag-chip,.tag-list .tag-score {display:inline-block;font:500 .74rem/1.45 system-ui;padding:.08rem .45rem;border-radius:.3rem}
+.tag-chip[data-category="创作适配"] {color:#133f35;background:#c8ebdb}
+.tag-chip[data-category="风险提示"] {color:#71330a;background:#ffe1b9}
+.tag-chip[data-category="热度趋势"] {color:#17396e;background:#d7e6ff}
+.tag-chip[data-category="版本属性"] {color:#542768;background:#eeddfa}
+.tag-list .tag-score {border:1px solid var(--line);color:var(--quiet)}
+.tag-list .tag-chip[data-review="true"] {border:1px dashed currentColor}
+[data-tag-entry][hidden] {display:none!important}
+</style>
+<script>
+(() => {
+  const data = JSON.parse(document.getElementById('workbench-data').textContent);
+  const reports = new Map(data.reports.map(report => [report.date,report]));
+  const bar = document.createElement('div');
+  bar.id = 'tag-tools';
+  document.getElementById('daily-analysis').after(bar);
+  const label = document.createElement('label');
+  label.htmlFor = 'tag-choice';
+  label.textContent = '筛选标签';
+  const select = document.createElement('select');
+  select.id = 'tag-choice';
+  select.className = 'control';
+  const count = document.createElement('span');
+  count.className = 'tag-count';
+  count.setAttribute('role','status');
+  bar.append(label,select,count);
+
+  const groups = {multi:'多榜热门',rising:'飙升与新进',bgm:'BGM'};
+  const origins = {rule:'规则',manual:'人工','llm-assist':'LLM 辅助'};
+  const confidence = {high:'高',medium:'中',low:'低'};
+  let active, entries = [];
+  function dailyEntries(report) {
+    const rows = [];
+    function add(type,group,items,source) {
+      for (const item of items || []) rows.push({type,group,item,source});
+    }
+    for (const [key,label] of Object.entries(groups)) add('音乐',label,report.music.groups[key]);
+    for (const chart of report.music.charts) add('音乐',chart.name,chart.tracks,chart.url);
+    add('话题','入选话题',report.topics.items);
+    add('视频','热门视频',report.videos.hot);
+    add('视频','可复拍视频',report.videos.items);
+    return rows;
+  }
+  function download(format) {
+    const header = ['日期','类型','栏目或榜单','标题','歌手或作者','榜位','来源','tags','score','tag_confidence'];
+    const rows = [header,...entries.map(({type,group,item,source}) => [
+      active.date,type,group,item.title,item.artist || item.author || (item.artists || []).join('、'),
+      item.rank ?? (item.ranks || []).map(r => r.label + ' #' + r.rank).join('、'),item.url || source || '',
+      JSON.stringify(item.tags || []),item.score ?? '',JSON.stringify(item.tag_confidence || {})
+    ])];
+    function csv(value) {
+      let text = String(value);
+      if (/^[\s]*[=+@-]|^[\t\r]/.test(text)) text = "'" + text;
+      return '"' + text.replace(/"/g,'""') + '"';
+    }
+    function markdown(value) {
+      return String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+        .replace(/\\/g,'\\\\').replace(/\|/g,'\\|').replace(/\r?\n/g,'<br>');
+    }
+    function line(row) {return '| ' + row.map(markdown).join(' | ') + ' |';}
+    const content = format === 'csv' ? '\uFEFF' + rows.map(row => row.map(csv).join(',')).join('\r\n') + '\r\n'
+      : '# ' + active.date + ' 热点日报\n\n' + [line(header),line(header.map(()=>'---')),...rows.slice(1).map(line)].join('\n') + '\n';
+    const url = URL.createObjectURL(new Blob([content],{type:format === 'csv' ? 'text/csv;charset=utf-8' : 'text/markdown;charset=utf-8'}));
+    const link = document.createElement('a');
+    link.href = url; link.download = active.date + '-热点日报.' + format;
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url),1000);
+  }
+  for (const [fmt,name] of [['csv','CSV'],['md','Markdown']]) {
+    const button = document.createElement('button');
+    button.className = 'control'; button.type = 'button'; button.textContent = '导出全日 ' + name;
+    button.dataset.export = fmt;
+    button.addEventListener('click',() => download(fmt));
+    bar.append(button);
+  }
+  function decorate(row,target,item) {
+    if (!item || !target) return;
+    row.dataset.tagEntry = '';
+    row.hidden = Boolean(select.value) && !item.tags.includes(select.value);
+    if (target.querySelector(':scope > .tag-list')) return;
+    const tags = document.createElement('span');
+    tags.className = 'tag-list';
+    const score = document.createElement('span');
+    score.className = 'tag-score'; score.textContent = '创作适配 ' + item.score + '/10';
+    tags.append(score);
+    for (const tag of item.tags) {
+      const info = item.tag_confidence[tag];
+      const badge = document.createElement('span');
+      badge.className = 'tag-chip'; badge.dataset.category = info.category; badge.dataset.review = info.needs_review;
+      badge.title = info.category + ' · ' + (origins[info.source] || info.source) + ' · ' + (confidence[info.confidence] || info.confidence) + '置信度';
+      badge.textContent = tag + (info.needs_review ? ' · 待复核' : '');
+      badge.setAttribute('aria-label',badge.textContent + '，' + badge.title);
+      tags.append(badge);
+    }
+    target.append(tags);
+  }
+  function chartRows() {
+    const drawer = document.querySelector('#music .chart-box');
+    if (!drawer) return;
+    const chart = active.music.charts[Number(drawer.querySelector('select').value)];
+    const key = drawer.querySelector('input').value.trim().toLocaleLowerCase();
+    const items = chart.tracks.filter(row => [row.title,...row.artists].join(' ').toLocaleLowerCase().includes(key));
+    drawer.querySelectorAll('.chart-tracks > li').forEach((row,i) => decorate(row,row.lastElementChild,items[i]));
+  }
+  function ensureHotList() {
+    const panel = document.querySelector('#video');
+    if (!panel || !active.videos.hot?.length || panel.querySelector('.dy-focus article')) return;
+    const section = document.createElement('section');
+    section.className = 'dy-focus card';
+    const heading = document.createElement('h3'); heading.textContent = '热门视频';
+    section.append(heading);
+    for (const item of active.videos.hot) {
+      const row = document.createElement('article');
+      const link = document.createElement('a');
+      link.textContent = item.title; link.href = item.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      const title = document.createElement('h4'); title.append(link); row.append(title);
+      for (const text of [item.evidence,item.angle && '可借鉴点：' + item.angle]) {
+        if (text) {const p = document.createElement('p'); p.textContent = text; row.append(p);}
+      }
+      section.append(row);
+    }
+    panel.firstElementChild.after(section);
+  }
+  function paint() {
+    for (const [key,items] of Object.entries(active.music.groups))
+      document.querySelectorAll('#category-' + key + ' .ranked > li').forEach((row,i) => decorate(row,row,items[i]));
+    document.querySelectorAll('#topics .topic-list > li').forEach((row,i) => decorate(row,row.firstElementChild,active.topics.items[i]));
+    const checked = active.videos.items.filter(item => ['likes','comments','saves','shares'].every(k => item[k] != null && item[k] !== ''));
+    document.querySelectorAll('#video .video-list > li').forEach((row,i) => decorate(row,row.firstElementChild,checked[i]));
+    document.querySelectorAll('#video .dy-focus article').forEach((row,i) => decorate(row,row,active.videos.hot[i]));
+    chartRows();
+    count.textContent = select.value ? '全日匹配 ' + entries.filter(row => row.item.tags.includes(select.value)).length + ' 条记录（含榜单）' : '';
+  }
+  function refresh() {
+    const report = reports.get(document.getElementById('date-choice').value) || data.reports[0];
+    if (report === active) return;
+    active = report; entries = dailyEntries(active);
+    ensureHotList();
+    const names = new Set(entries.flatMap(row => row.item.tags));
+    const previous = select.value;
+    select.replaceChildren(new Option('全部标签',''));
+    for (const name of [...names].sort((a,b)=>a.localeCompare(b,'zh'))) select.add(new Option(name,name));
+    if (names.has(previous)) select.value = previous;
+    paint();
+  }
+  select.addEventListener('change',paint);
+  document.addEventListener('change',event => {
+    if (event.target.id === 'date-choice') refresh();
+    if (event.target.matches('.chart-box select')) chartRows();
+  });
+  document.addEventListener('input',event => {if (event.target.matches('.chart-box input')) chartRows();});
+  document.addEventListener('click',event => {if (event.target.closest('#older,#newer')) refresh();});
+  window.addEventListener('hashchange',refresh);
+  refresh();
+})();
+</script>

@@ -1,0 +1,4 @@
+interface:
+  display_name: "热点监控工作台"
+  short_description: "按日期积累三栏音乐热点日报并自定义界面风格"
+  default_prompt: "使用 $music-hotspot-workbench 跑一份今天的三栏热点日报，放进我的工作台。"

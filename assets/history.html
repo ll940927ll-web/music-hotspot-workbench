@@ -1,0 +1,210 @@
+<style>
+#daily-analysis {margin:1rem 0 1.3rem; display:grid; gap:8px}
+#daily-analysis details.history-box {background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:.75rem 1rem}
+#daily-analysis .history-box > summary {font-weight:650; cursor:pointer; color:var(--ink)}
+#daily-analysis .history-box > summary::marker {color:var(--accent)}
+#daily-analysis p {margin:.55rem 0; line-height:1.55}
+#daily-analysis .history-meta {font-size:.83rem; color:var(--quiet)}
+#daily-analysis .history-grid {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr)); gap:6px 14px; margin:.7rem 0}
+#daily-analysis .history-grid details {min-width:0}
+#daily-analysis .history-grid ul {max-height:15rem; overflow:auto; padding-left:1.25rem; line-height:1.6; overflow-wrap:anywhere}
+#daily-analysis .history-controls {display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; margin:.8rem 0}
+#daily-analysis .control {max-width:100%; min-width:0; font:inherit; font-size:.86rem}
+#daily-analysis svg {display:block; width:100%; height:130px; color:var(--accent-text,var(--accent)); overflow:visible}
+#daily-analysis .readings {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center; font: .78rem var(--system);font-variant-numeric:tabular-nums}
+#daily-analysis .readings span {display:grid;gap:.3rem;min-width:0}
+#daily-analysis .readings b {font-size:clamp(.65rem,1.4vw,.9rem);overflow-wrap:anywhere}
+#daily-analysis .prompt-cards {display:grid;gap:.7rem;margin-top:.8rem}
+#daily-analysis .prompt-cards article {padding:.8rem;border-top:1px solid var(--line)}
+#daily-analysis .prompt-head {display:flex;justify-content:space-between;gap:1rem;align-items:center}
+#daily-analysis .prompt-text {white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+</style>
+<script>
+(() => {
+  const payload = JSON.parse(document.getElementById('workbench-data')?.textContent || '{}');
+  const history = payload.analysis;
+  if (!history || !payload.reports?.length) return;
+  const root = document.createElement('section');
+  root.id = 'daily-analysis';
+  root.setAttribute('aria-label', '历史对比与创作');
+  (document.querySelector('main') || document.body).prepend(root);
+  function element(tag, text, cls) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (cls) node.className = cls;
+    return node;
+  }
+  function box(title, open = false) {
+    const node = element('details', undefined, 'history-box');
+    node.open = open;
+    node.append(element('summary', title));
+    root.append(node);
+    return node;
+  }
+  function select(label) {
+    const node = element('select', undefined, 'control');
+    node.setAttribute('aria-label', label);
+    return node;
+  }
+  function drawChanges(diff) {
+    const section = box('今日变动概览', true);
+    if (diff.available) {
+      section.append(element('p', '对比 ' + diff.baseline + ' · 飙升 ≥ 5 位，大幅上涨 ≥ 20%，降温为热度下降。', 'history-meta'));
+      const grid = element('div', undefined, 'history-grid');
+      for (const [label, rows] of Object.entries(diff.groups)) {
+        if (!rows.length) {
+          grid.append(element('span', label + '　0', 'history-meta'));
+          continue;
+        }
+        const details = element('details');
+        details.append(element('summary', label + '　' + rows.length));
+        const list = element('ul');
+        for (const row of rows) list.append(element('li', row));
+        details.append(list);
+        grid.append(details);
+      }
+      section.append(grid);
+    }
+    for (const note of diff.notes) section.append(element('p', note, 'history-meta'));
+  }
+
+  function lastWeek(day) {
+    const end = Date.parse(day + 'T00:00:00Z');
+    return Array.from({length:7}, (_, i) => new Date(end + (i-6)*86400000).toISOString().slice(0,10));
+  }
+  function svgNode(tag, attrs) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [name,value] of Object.entries(attrs)) node.setAttribute(name, value);
+    return node;
+  }
+  function plot(target, days, series) {
+    target.replaceChildren();
+    if (!series) {
+      target.append(element('p', '这个窗口没有匹配的记录。', 'history-meta'));
+      return;
+    }
+    const values = days.map(day => series.points[day] ?? null);
+    const known = values.filter(n => n !== null);
+    const low = Math.min(...known), high = Math.max(...known);
+    const ranked = series.kind === '音乐榜位';
+    const svg = svgNode('svg', {viewBox:'0 0 700 130', preserveAspectRatio:'none', role:'img', 'aria-label':series.name + '近七天变化'});
+    const readings = element('div', undefined, 'readings');
+    for (const y of [15,65,115]) svg.append(svgNode('line',{x1:50,x2:650,y1:y,y2:y,stroke:'var(--line)'}));
+    let previous;
+    values.forEach((value,i) => {
+      const cell = element('span');
+      cell.append(element('small',days[i].slice(5)),element('b',value === null ? '—' : (ranked ? '#' : '') + value.toLocaleString('zh-CN')));
+      readings.append(cell);
+      if (value === null) { previous = undefined; return; }
+      const x = 50 + i*100;
+      const y = high === low ? 65 : 15 + 100*(ranked ? value-low : high-value)/(high-low);
+      if (previous) svg.append(svgNode('line',{x1:previous.x,y1:previous.y,x2:x,y2:y,stroke:'currentColor','stroke-width':2.5,'vector-effect':'non-scaling-stroke'}));
+      const dot = svgNode('circle',{cx:x,cy:y,r:4,fill:'currentColor'});
+      const title = svgNode('title',{}); title.textContent = days[i] + ' · ' + value;
+      dot.append(title); svg.append(dot); previous = {x,y};
+    });
+    const caption = ranked ? '名次越靠前，点位越高。' : '纵轴为抖音热榜热度值。';
+    const peak = ranked ? low : high;
+    const peakDates = days.filter((_, i) => values[i] === peak).map(d => d.slice(5));
+    let trend = '';
+    if (known.length >= 2) {
+      trend = ' 窗口内' + (ranked ? '最佳名次' : '最高热度') + '出现在 ' + peakDates.join('、') + '。';
+      const [last, current] = values.slice(-2);
+      if (last !== null && current !== null) {
+        const up = ranked ? current < last : current > last;
+        trend += ' 较昨日' + (current === last ? '持平。' : up ? '上升。' : '回落。');
+      }
+    }
+    target.append(element('p',series.name), svg, readings, element('p',caption + '有记录 ' + known.length + '/7 天。缺测留空。' + trend,'history-meta'));
+  }
+  function drawTrends(day) {
+    const section = box('近 7 天热点走势');
+    const days = lastWeek(day);
+    const available = history.series.filter(s => days.some(d => s.points[d] !== undefined));
+    const controls = element('div', undefined, 'history-controls');
+    const kind = select('指标'), item = select('选择曲目或话题');
+    const search = element('input', undefined, 'control');
+    search.placeholder = '搜索曲目或话题'; search.setAttribute('aria-label',search.placeholder);
+    for (const name of ['话题热度','音乐榜位']) kind.add(new Option(name,name));
+    if (!available.some(s => s.kind === '话题热度')) kind.value = '音乐榜位';
+    const target = element('div');
+    controls.append(kind,search,item); section.append(controls,target);
+    let options;
+    function refresh() {
+      const q = search.value.trim().toLocaleLowerCase();
+      options = available.filter(s => s.kind === kind.value && s.name.toLocaleLowerCase().includes(q));
+      item.replaceChildren();
+      for (const [i,s] of options.entries()) item.add(new Option(s.name,String(i)));
+      plot(target,days,options[0]);
+    }
+    kind.addEventListener('change',refresh); search.addEventListener('input',refresh);
+    item.addEventListener('change',() => plot(target,days,options[item.selectedIndex]));
+    refresh();
+  }
+
+  async function copy(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      const field = element('textarea');
+      field.value = text;
+      field.style.cssText = 'position:fixed;left:-9999px;top:0';
+      const focus = document.activeElement;
+      document.body.append(field); field.select();
+      try { return document.execCommand('copy'); }
+      finally { field.remove(); focus?.focus({preventScroll:true}); }
+    }
+  }
+  function drawPrompts(cards) {
+    const section = box('创作提示 · ' + cards.length + ' 条');
+    if (!cards.length) {section.append(element('p','当天没有精选曲目或已核话题。')); return;}
+    const kind = select('创作提示类型');
+    for (const name of ['全部','音乐','话题']) kind.add(new Option(name,name));
+    const controls = element('div',undefined,'history-controls');
+    const copyGroup = element('button','复制本组','control'); copyGroup.type='button';
+    const visible = () => cards.filter(c => kind.value === '全部' || c.kind === kind.value);
+    copyGroup.addEventListener('click',async () => {
+      try {
+        const text = visible().map(c => c.title + '\n' + c.text).join('\n\n');
+        copyGroup.textContent = await copy(text) ? '本组已复制' : '请使用逐条复制';
+      } catch { copyGroup.textContent = '请使用逐条复制'; }
+    });
+    controls.append(kind,copyGroup); section.append(controls);
+    const list = element('div',undefined,'prompt-cards');
+    section.append(list);
+    function refresh() {
+      list.replaceChildren();
+      copyGroup.textContent = '复制本组';
+      copyGroup.disabled = !visible().length;
+      for (const card of visible()) {
+        const article = element('article');
+        const head = element('div',undefined,'prompt-head');
+        const button = element('button','复制提示词','control'); button.type='button';
+        const content = element('p',card.text,'prompt-text');
+        button.addEventListener('click',async () => {
+          let ok = false;
+          try { ok = await copy(card.text); } catch {}
+          button.textContent = ok ? '已复制' : '已选中，请复制';
+          if (!ok) { const r = document.createRange(); r.selectNodeContents(content); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); }
+        });
+        head.append(element('strong',card.title),button); article.append(head,content); list.append(article);
+      }
+    }
+    kind.addEventListener('change',refresh); refresh();
+  }
+  let activeDay;
+  function refresh() {
+    const day = document.getElementById('date-choice')?.value || new URLSearchParams(location.hash.slice(1)).get('date') || payload.reports[0].date;
+    if (day === activeDay || !history.days[day]) return;
+    activeDay = day;
+    root.replaceChildren();
+    const view = history.days[day];
+    drawChanges(view.changes); drawTrends(day); drawPrompts(view.prompts);
+  }
+  document.addEventListener('change',event => {if (event.target.id === 'date-choice') refresh();});
+  document.addEventListener('click',event => {if (event.target.closest('#older,#newer')) refresh();});
+  window.addEventListener('hashchange',refresh);
+  refresh();
+})();
+</script>

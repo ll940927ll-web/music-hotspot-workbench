@@ -1,0 +1,21 @@
+# 同时满足 kinds 与指定的 signal / pattern 即命中，score 为加分。
+base_score: {music: 4, topic: 4, video: 4}
+rules:
+  - {tag: 多榜入围, category: 创作适配, signal: multi_board, score: 2, confidence: high}
+  - {tag: 榜单前十, category: 创作适配, signal: top_ten, score: 1, confidence: high}
+  - {tag: 弹唱改编, category: 创作适配, pattern: '弹唱|改词|改编|吉他伴奏', score: 2, confidence: medium}
+  - {tag: 合唱接力, category: 创作适配, pattern: '合唱|接唱|一人一句', score: 2, confidence: medium}
+  - {tag: 节拍卡点, category: 创作适配, pattern: '卡点|重拍|手势舞|节奏挑战', score: 1, confidence: medium}
+  - {tag: 四项互动已核, category: 创作适配, signal: verified_stats, score: 1, confidence: high}
+  - {tag: 核对推广流量, category: 风险提示, pattern: 'DOU\+|推广流量|商业投放', score: 0, confidence: medium}
+  - {tag: 待试听, category: 风险提示, signal: unchecked, score: 0, confidence: high}
+  - {tag: 互动数据不全, category: 风险提示, signal: incomplete_stats, score: 0, confidence: high}
+  - {tag: 榜位飙升, category: 热度趋势, signal: rank_up, score: 1, confidence: high}
+  - {tag: 榜位回落, category: 热度趋势, signal: rank_down, score: 0, confidence: high}
+  - {tag: 话题升温, category: 热度趋势, signal: heat_up, score: 1, confidence: high}
+  - {tag: 话题降温, category: 热度趋势, signal: heat_down, score: 0, confidence: high}
+  - {tag: 原帖点赞增长, category: 热度趋势, signal: likes_up, score: 1, confidence: high}
+  - {tag: 剪辑版, category: 版本属性, kinds: [music], pattern: '剪辑版|剪辑版本', score: 0, confidence: high}
+  - {tag: 现场版, category: 版本属性, kinds: [music], pattern: '现场版|\blive\b', score: 0, confidence: medium}
+  - {tag: 混音版, category: 版本属性, kinds: [music], pattern: 'remix|混音版', score: 0, confidence: high}
+  - {tag: 纯音乐, category: 版本属性, kinds: [music], pattern: '纯音乐|纯音版|伴奏版', score: 0, confidence: high}
